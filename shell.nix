@@ -9,6 +9,7 @@ pkgs.mkShell {
   packages = with pkgs; [
     cmake
     editorconfig-checker
+    gcovr
     llvmPackages_22.clang-tools
     netpbm
     nixfmt
