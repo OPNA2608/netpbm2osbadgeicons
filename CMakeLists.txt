@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.10)
+cmake_minimum_required (VERSION 3.19) # file (REAL_PATH ...)
 
 file (STRINGS version VERSION_RAW)
 string (STRIP "${VERSION_RAW}" VERSION_STRIPPED)
@@ -23,14 +23,53 @@ if (BUILDTYPE_POS_IN_ALLOWLIST LESS 0)
   message (FATAL_ERROR "CMAKE_BUILD_TYPE ${CMAKE_BUILD_TYPE} not in list of allowed types: ${ALLOWED_BUILD_TYPES}")
 endif()
 
+# Underdocumented: Different generators name their 'test' target differently (with 'test' being Makefile-specific)
+# This asks CMake to make a target that calls ctest.
+# https://gitlab.kitware.com/cmake/cmake/-/merge_requests/7615
+set (CTEST_TEST_TARGET_ALIAS "check")
+
+include (CTest)
+
+option (NETPBM2OSBADGEICONS_COVERAGE
+  "Generate coverage reports (needs Debug build & tests)"
+  OFF
+)
+
+if (NETPBM2OSBADGEICONS_COVERAGE)
+  if (NOT CMAKE_BUILD_TYPE_UPPER STREQUAL DEBUG)
+    message (
+      FATAL_ERROR
+      "NETPBM2OSBADGEICONS_COVERAGE needs a Debug build. CMAKE_BUILD_TYPE is currently set to: ${CMAKE_BUILD_TYPE}"
+    )
+  endif()
+
+  if (NOT BUILD_TESTING)
+    message (
+      FATAL_ERROR
+      "NETPBM2OSBADGEICONS_COVERAGE needs BUILD_TESTING to be enabled. Current value is: ${BUILD_TESTING}"
+    )
+  endif()
+
+  if (NOT CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    message (
+      FATAL_ERROR
+      "Coverage reporting is currently only available with GCC (gcov). Detected compiler ID is: ${CMAKE_C_COMPILER_ID}"
+    )
+  endif()
+
+  message (STATUS "NETPBM2OSBADGEICONS_COVERAGE is ON, looking for gcovr...")
+  find_program (GCOVR_BIN gcovr REQUIRED)
+  message (STATUS "gcovr: ${GCOVR_BIN}")
+endif()
+
 set (CMAKE_C_STANDARD 99)
 set (CMAKE_C_EXTENSIONS OFF)
 set (CMAKE_C_STANDARD_REQUIRED ON)
 
-include (CTest)
 include (GNUInstallDirs)
 
 set (PRIVATE_COMPILE_OPTIONS)
+set (PRIVATE_LINK_OPTIONS)
 
 if (MSVC)
   list (APPEND PRIVATE_COMPILE_OPTIONS "/W4")
@@ -40,6 +79,11 @@ else()
     "-Wextra"
     "-pedantic"
   )
+endif()
+
+if (NETPBM2OSBADGEICONS_COVERAGE)
+  list (APPEND PRIVATE_COMPILE_OPTIONS "--coverage")
+  list (APPEND PRIVATE_LINK_OPTIONS "--coverage")
 endif()
 
 option (NETPBM2OSBADGEICONS_WERROR "Treat warnings as errors" OFF)
@@ -79,6 +123,10 @@ target_include_directories ("${PROJECT_NAME}"
   PRIVATE "${NETPBM_INCLUDE_DIR}"
 )
 
+target_link_options ("${PROJECT_NAME}"
+  PRIVATE "${PRIVATE_LINK_OPTIONS}"
+)
+
 target_link_libraries ("${PROJECT_NAME}"
   PRIVATE "${NETPBM_LIB}"
 )
@@ -105,12 +153,51 @@ if (BUILD_TESTING)
   )
 
   if (NETPBM2OSBADGEICONS_TEST_VALGRIND)
-    find_program (VALGRIND_BIN valgrind)
-    # find_program ([...] REQUIRED) is 3.18
-    if (NOT VALGRIND_BIN)
-      message (FATAL_ERROR "NETPBM2OSBADGEICONS_TEST_VALGRIND specified, but no valgrind found!")
-    endif()
+    message (STATUS "NETPBM2OSBADGEICONS_TEST_VALGRIND is ON, looking for valgrind...")
+    find_program (VALGRIND_BIN valgrind REQUIRED)
+    message (STATUS "valgrind: ${VALGRIND_BIN}")
   endif()
 
   add_subdirectory (tests)
+endif()
+
+if (NETPBM2OSBADGEICONS_COVERAGE)
+  # Newer CMake adds CMAKE_SKIP_TEST_ALL_DEPENDENCY for controlling whether the generator-specific target should depend
+  # on 'all'. The generator-agnostic CTEST_TEST_TARGET_ALIAS doesn't have this yet.
+  add_dependencies (check "${PROJECT_NAME}")
+  if (NETPBM2OSBADGEICONS_TEST_VALGRIND)
+    add_dependencies (check valgrind-checker)
+  endif()
+
+  add_custom_command (
+    OUTPUT ${CMAKE_BINARY_DIR}/coverage.txt
+    COMMAND
+      ${GCOVR_BIN}
+      --root ${CMAKE_SOURCE_DIR}
+      --output ${CMAKE_BINARY_DIR}/coverage.txt
+    COMMENT "Generating coverage.txt"
+    DEPENDS "${PROJECT_NAME}" check
+    VERBATIM
+  )
+  add_custom_command (
+    OUTPUT ${CMAKE_BINARY_DIR}/coverage.html
+    COMMAND
+      ${GCOVR_BIN}
+      --html --html-details --html-single-page
+      --root ${CMAKE_SOURCE_DIR}
+      --output ${CMAKE_BINARY_DIR}/coverage.html
+    COMMENT "Generating coverage.html"
+    DEPENDS "${PROJECT_NAME}" check
+    VERBATIM
+  )
+  add_custom_target (coverage
+    DEPENDS
+    ${CMAKE_BINARY_DIR}/coverage.txt
+    ${CMAKE_BINARY_DIR}/coverage.html
+  )
+
+  message (NOTICE "!!! To get coverage information, build the 'coverage' target")
+  message (NOTICE "!!! coverage information should then be found in:")
+  message (NOTICE "!!! - ${CMAKE_BINARY_DIR}/coverage.txt")
+  message (NOTICE "!!! - ${CMAKE_BINARY_DIR}/coverage.html")
 endif()
