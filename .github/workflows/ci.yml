@@ -67,13 +67,36 @@ jobs:
         run: |
           export HOMEBREW_NO_INSTALL_CLEANUP=1
           brew update
-          brew install netpbm
+
+          BREW_PKGS=(
+            netpbm
+          )
+
+          if [ "${{ matrix.build-type }}" = "Debug" ]; then
+            BREW_PKGS+=(
+              gcovr
+            )
+          fi
+
+          brew install "${BREW_PKGS[@]}"
 
       - name: Install dependencies [Linux]
         if: ${{ runner.os == 'Linux' }}
         run: |
           sudo apt update
-          sudo apt install libnetpbm-dev valgrind
+
+          APT_PKGS=(
+            libnetpbm-dev
+            valgrind
+          )
+
+          if [ "${{ matrix.build-type }}" = "Debug" ]; then
+            APT_PKGS+=(
+              gcovr
+            )
+          fi
+
+          sudo apt install "${APT_PKGS[@]}"
 
       - name: Configure
         run: |
@@ -86,6 +109,15 @@ jobs:
           if [ "${{ runner.os }}" == "Linux" ]; then
             CONFIGURE_ARGS+=(
               "-DNETPBM2OSBADGEICONS_TEST_VALGRIND:BOOL=ON"
+            )
+          fi
+
+          # Needs GCC
+          if [ "${{ matrix.build-type }}" = "Debug" -a "${{ runner.os }}" == "Linux" ]; then
+            CONFIGURE_ARGS+=(
+              "-DNETPBM2OSBADGEICONS_COVERAGE:BOOL=ON"
+              # Ubuntu's gcovr too old...
+              "-DNETPBM2OSBADGEICONS_COVERAGE_HTML:BOOL=OFF"
             )
           fi
 
@@ -122,6 +154,11 @@ jobs:
           ctest --test-dir build \
             "${TEST_ARGS[@]}"
 
+      - name: Coverage [Linux Debug]
+        if: ${{ runner.os == 'Linux' && matrix.build-type == 'Debug' }}
+        run: |
+          cmake --build build --target coverage
+          cat build/coverage.txt
 
       - name: Install
         run: |
