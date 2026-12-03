@@ -1,3 +1,11 @@
+# MOVED TO GREENER PASTURES: https://codeberg.org/OPNA2608/netpbm2osbadgeicons
+
+---
+---
+---
+---
+---
+
 # netpbm2osbadgeicons
 
 Hey you! Yes, *you*! Do you have an Apple PowerMac G5? Would you like to customise the icons that are displayed when you
