@@ -35,6 +35,11 @@ option (NETPBM2OSBADGEICONS_COVERAGE
   OFF
 )
 
+option (NETPBM2OSBADGEICONS_COVERAGE_HTML
+  "Generate single-page HTML coverage report (needs gcovr >=8.0 for --html-single-page)"
+  ON
+)
+
 if (NETPBM2OSBADGEICONS_COVERAGE)
   if (NOT CMAKE_BUILD_TYPE_UPPER STREQUAL DEBUG)
     message (
@@ -60,6 +65,20 @@ if (NETPBM2OSBADGEICONS_COVERAGE)
   message (STATUS "NETPBM2OSBADGEICONS_COVERAGE is ON, looking for gcovr...")
   find_program (GCOVR_BIN gcovr REQUIRED)
   message (STATUS "gcovr: ${GCOVR_BIN}")
+
+  if (NETPBM2OSBADGEICONS_COVERAGE_HTML)
+    message (STATUS "NETPBM2OSBADGEICONS_COVERAGE_HTML is ON, checking if gcovr understands --html-single-page...")
+    execute_process (
+      COMMAND ${GCOVR_BIN} --html --html-details --html-single-page --output ${CMAKE_BINARY_DIR}/gcovr-html-test
+      RESULT_VARIABLE GCOVR_HTML_TEST
+    )
+    if (NOT GCOVR_HTML_TEST EQUAL 0)
+      message (
+        FATAL_ERROR
+        "${GCOVR_BIN} does not understand --html-single-page, NETPBM2OSBADGEICONS_COVERAGE_HTML is not possible."
+      )
+    endif()
+  endif()
 endif()
 
 set (CMAKE_C_STANDARD 99)
@@ -169,6 +188,8 @@ if (NETPBM2OSBADGEICONS_COVERAGE)
     add_dependencies (check valgrind-checker)
   endif()
 
+  add_custom_target (coverage)
+
   add_custom_command (
     OUTPUT ${CMAKE_BINARY_DIR}/coverage.txt
     COMMAND
@@ -176,28 +197,36 @@ if (NETPBM2OSBADGEICONS_COVERAGE)
       --root ${CMAKE_SOURCE_DIR}
       --output ${CMAKE_BINARY_DIR}/coverage.txt
     COMMENT "Generating coverage.txt"
-    DEPENDS "${PROJECT_NAME}" check
-    VERBATIM
-  )
-  add_custom_command (
-    OUTPUT ${CMAKE_BINARY_DIR}/coverage.html
-    COMMAND
-      ${GCOVR_BIN}
-      --html --html-details --html-single-page
-      --root ${CMAKE_SOURCE_DIR}
-      --output ${CMAKE_BINARY_DIR}/coverage.html
-    COMMENT "Generating coverage.html"
-    DEPENDS "${PROJECT_NAME}" check
-    VERBATIM
-  )
-  add_custom_target (coverage
     DEPENDS
-    ${CMAKE_BINARY_DIR}/coverage.txt
-    ${CMAKE_BINARY_DIR}/coverage.html
+      "${PROJECT_NAME}" # otherwise file changes don't actually cause the report to get regenerated :(
+      check
+    VERBATIM
   )
+  add_custom_target (coverage_txt DEPENDS ${CMAKE_BINARY_DIR}/coverage.txt)
+  add_dependencies(coverage coverage_txt)
+
+  if (NETPBM2OSBADGEICONS_COVERAGE_HTML)
+    add_custom_command (
+      OUTPUT ${CMAKE_BINARY_DIR}/coverage.html
+      COMMAND
+        ${GCOVR_BIN}
+        --html --html-details --html-single-page
+        --root ${CMAKE_SOURCE_DIR}
+        --output ${CMAKE_BINARY_DIR}/coverage.html
+      COMMENT "Generating coverage.html"
+      DEPENDS
+        "${PROJECT_NAME}" # otherwise file changes don't actually cause the report to get regenerated :(
+        check
+      VERBATIM
+    )
+    add_custom_target (coverage_html DEPENDS ${CMAKE_BINARY_DIR}/coverage.html)
+    add_dependencies(coverage coverage_html)
+  endif()
 
   message (NOTICE "!!! To get coverage information, build the 'coverage' target")
   message (NOTICE "!!! coverage information should then be found in:")
   message (NOTICE "!!! - ${CMAKE_BINARY_DIR}/coverage.txt")
-  message (NOTICE "!!! - ${CMAKE_BINARY_DIR}/coverage.html")
+  if (NETPBM2OSBADGEICONS_COVERAGE_HTML)
+    message (NOTICE "!!! - ${CMAKE_BINARY_DIR}/coverage.html")
+  endif()
 endif()
